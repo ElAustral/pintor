@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PintorPro</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- html2pdf for PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#0ea5e9', // Sky blue
+                        primaryDark: '#0284c7',
+                        secondary: '#f8fafc',
+                        dark: '#0f172a'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Nav active state transitions */
+        .nav-item { transition: all 0.2s ease; }
+        .nav-item.active { color: #0ea5e9; }
+        .nav-item.active i { transform: scale(1.1); }
+        
+        /* Modal animations */
+        .modal-enter { animation: fadeIn 0.2s ease-out; }
+        .modal-content-enter { animation: slideUp 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Hide number input arrows */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+        /* PDF Hidden Container */
+        #pdf-export-container {
+            position: absolute;
+            left: -9999px;
+            top: -9999px;
+            width: 800px; /* Fixed width for PDF consistency */
+            background: white;
+            color: black;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-800">
+
+    <!-- Top Header -->
+    <header class="bg-white shadow-sm z-10 sticky top-0 px-4 py-3 flex justify-between items-center">
+        <div>
+            <h1 id="header-title" class="text-xl font-bold text-dark">Obras</h1>
+            <p id="header-subtitle" class="text-xs text-slate-500 hidden"></p>
+        </div>
+        <button id="header-action-btn" class="hidden text-primary font-medium p-2" onclick="openBudgetView()">
+            <i class="fa-solid fa-file-pdf mr-1"></i> Presupuesto
+        </button>
+    </header>
+
+    <!-- Main Content Area -->
+    <main id="main-content" class="flex-1 overflow-y-auto p-4 pb-24 relative w-full max-w-3xl mx-auto">
+        <!-- Content will be injected here by JS -->
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bg-white border-t border-slate-200 fixed bottom-0 w-full z-20 pb-safe">
+        <div class="flex justify-around items-center h-16 max-w-3xl mx-auto">
+            <button onclick="app.navigate('obras')" class="nav-item active flex flex-col items-center justify-center w-full h-full text-slate-500 hover:text-primary" data-target="obras">
+                <i class="fa-solid fa-house text-xl mb-1"></i>
+                <span class="text-[10px] font-medium">Obras</span>
+            </button>
+            <button onclick="app.navigate('calculadora')" class="nav-item flex flex-col items-center justify-center w-full h-full text-slate-500 hover:text-primary" data-target="calculadora">
+                <i class="fa-solid fa-ruler-combined text-xl mb-1"></i>
+                <span class="text-[10px] font-medium">Calculadora</span>
+            </button>
+            <button onclick="app.navigate('materiales')" class="nav-item flex flex-col items-center justify-center w-full h-full text-slate-500 hover:text-primary" data-target="materiales">
+                <i class="fa-solid fa-layer-group text-xl mb-1"></i>
+                <span class="text-[10px] font-medium">Materiales</span>
+            </button>
+            <button onclick="app.navigate('manodeobra')" class="nav-item flex flex-col items-center justify-center w-full h-full text-slate-500 hover:text-primary" data-target="manodeobra">
+                <i class="fa-solid fa-helmet-safety text-xl mb-1"></i>
+                <span class="text-[10px] font-medium">Mano de obra</span>
+            </button>
+            <button onclick="app.navigate('configuracion')" class="nav-item flex flex-col items-center justify-center w-full h-full text-slate-500 hover:text-primary" data-target="configuracion">
+                <i class="fa-solid fa-gear text-xl mb-1"></i>
+                <span class="text-[10px] font-medium">Ajustes</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Modal Container -->
+    <div id="modal-container" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="modal.close()"></div>
+        <div id="modal-content" class="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto relative z-10 flex flex-col">
+            <!-- Modal content injected here -->
+        </div>
+    </div>
+
+    <!-- Hidden PDF Template Container -->
+    <div id="pdf-export-container"></div>
+
+    <script>
+        // --- DATA STATE MANAGEMENT ---
+        const STORAGE_KEY = 'pintorpro_data_v1';
+        
+        const defaultData = {
+            settings: {
+                company: { name: '', phone: '', contact: '' },
+                calc: { yield: 12 }, // m2 per liter
+                openings: { door: 1.6, windowL: 3.0, windowM: 1.44, windowS: 0.36, closet: 5.28 },
+                walls: { lisa: 0, normal: 10, porosa: 25 } // percentage extra
+            },
+            library: [], // Global materials
+            works: [],
+            activeWorkId: null
+        };
+
+        let db = null;
+
+        function loadData() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored) {
+                try {
+                    db = JSON.parse(stored);
+                    // Ensure activeWorkId exists in works, otherwise reset it
+                    if (db.activeWorkId && !db.works.find(w => w.id === db.activeWorkId)) {
+                        db.activeWorkId = null;
+                    }
+                } catch (e) {
+                    console.error("Error loading data", e);
+                    db = JSON.parse(JSON.stringify(defaultData));
+                }
+            } else {
+                db = JSON.parse(JSON.stringify(defaultData));
+            }
+        }
+
+        function saveData() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+        }
+
+        // --- UTILITIES ---
+        const utils = {
+            generateId: () => Date.now().toString(36) + Math.random().toString(36).substr(2),
+            formatMoney: (amount) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }).format(amount || 0),
+            formatNumber: (num, decimals = 2) => parseFloat(num).toFixed(decimals),
+            getActiveWork: () => db.works.find(w => w.id === db.activeWorkId),
+            htmlToElement: (html) => {
+                const template = document.createElement('template');
+                template.innerHTML = html.trim();
+                return template.content.firstChild;
+            }
+        };
+
+        // --- MODAL SYSTEM ---
+        const modal = {
+            container: document.getElementById('modal-container'),
+            content: document.getElementById('modal-content'),
+            open: function(htmlContent) {
+                this.content.innerHTML = htmlContent;
+                this.container.classList.remove('hidden');
+                this.container.querySelector('.bg-slate-900\\/40').classList.add('modal-enter');
+                this.content.classList.add('modal-content-enter');
+            },
+            close: function() {
+                this.container.classList.add('hidden');
+                this.content.innerHTML = '';
+            },
+            confirm: function(title, message, confirmText, onConfirm, isDanger = false) {
+                const btnColor = isDanger ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primaryDark';
+                const html = `
+                    <div class="p-6">
+                        <h3 class="text-xl font-bold mb-2">${title}</h3>
+                        <p class="text-slate-600 mb-6">${message}</p>
+                        <div class="flex justify-end gap-3">
+                            <button onclick="modal.close()" class="px-4 py-2 rounded-lg font-medium text-slate-600 bg-slate-100 hover:bg-slate-200">Cancelar</button>
+                            <button id="confirm-btn" class="px-4 py-2 rounded-lg font-medium text-white ${btnColor}">${confirmText}</button>
+                        </div>
+                    </div>
+                `;
+                this.open(html);
+                document.getElementById('confirm-btn').onclick = () => { onConfirm(); this.close(); };
+            },
+            alert: function(title, message) {
+                const html = `
+                    <div class="p-6 text-center">
+                        <div class="w-12 h-12 bg-blue-100 text-blue-500 rounded-full flex items-center justify-center mx-auto mb-4 text-xl">
+                            <i class="fa-solid fa-circle-info"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-2">${title}</h3>
+                        <p class="text-slate-600 mb-6">${message}</p>
+                        <button onclick="modal.close()" class="w-full px-4 py-3 rounded-lg font-medium text-white bg-primary">Entendido</button>
+                    </div>
+                `;
+                this.open(html);
+            }
+        };
+
+        // --- CORE APPLICATION LOGIC ---
+        const app = {
+            currentView: 'obras',
+            init: function() {
+                loadData();
+                this.navigate('obras');
+            },
+            navigate: function(viewId) {
+                this.currentView = viewId;
+                
+                // Update Nav UI
+                document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+                document.querySelector(`.nav-item[data-target="${viewId}"]`).classList.add('active');
+
+                // Render View
+                const contentDiv = document.getElementById('main-content');
+                contentDiv.innerHTML = ''; // Clear
+                
+                // Header defaults
+                document.getElementById('header-action-btn').classList.add('hidden');
+                document.getElementById('header-subtitle').classList.add('hidden');
+                
+                // Check active work for context
+                const activeWork = utils.getActiveWork();
+                if (activeWork && viewId !== 'obras' && viewId !== 'configuracion') {
+                    document.getElementById('header-subtitle').textContent = `Obra: ${activeWork.name}`;
+                    document.getElementById('header-subtitle').classList.remove('hidden');
+                }
+
+                switch(viewId) {
+                    case 'obras': views.obras.render(contentDiv); break;
+                    case 'calculadora': views.calculadora.render(contentDiv, activeWork); break;
+                    case 'materiales': views.materiales.render(contentDiv, activeWork); break;
+                    case 'manodeobra': views.labor.render(contentDiv, activeWork); break;
+                    case 'configuracion': views.configuracion.render(contentDiv); break;
+                }
+            },
+            requireActiveWork: function(viewName) {
+                return `
+                    <div class="flex flex-col items-center justify-center h-full text-center mt-20">
+                        <div class="w-20 h-20 bg-slate-200 rounded-full flex items-center justify-center mb-4 text-slate-400 text-3xl">
+                            <i class="fa-solid fa-clipboard-list"></i>
+                        </div>
+                        <h2 class="text-xl font-bold text-slate-700 mb-2">Ninguna obra seleccionada</h2>
+                        <p class="text-slate-500 mb-6">Para usar la ${viewName}, primero debes crear o seleccionar una obra.</p>
+                        <button onclick="app.navigate('obras')" class="bg-primary text-white px-6 py-3 rounded-xl font-medium shadow-sm active:scale-95 transition-transform">
+                            Ir a Obras
+                        </button>
+                    </div>
+                `;
+            }
+        };
+
+        const views = {};
+        
+        views.obras = {
+            render: function(container) {
+                document.getElementById('header-title').textContent = 'Mis Obras';
+                
+                let html = `
+                    <div class="space-y-4">
+                        ${db.works.length === 0 ? `
+                            <div class="text-center py-12 px-4">
+                                <div class="w-16 h-16 bg-slate-200 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-400 text-2xl">
+                                    <i class="fa-solid fa-house-crack"></i>
+                                </div>
+                                <p class="text-slate-500">No tienes obras registradas.<br>Comienza creando una nueva.</p>
+                            </div>
+                        ` : db.works.map(w => this.workCard(w)).join('')}
+                    </div>
+                    
+                    <button onclick="views.obras.showForm()" class="fixed bottom-20 right-4 w-14 h-14 bg-primary text-white rounded-full shadow-lg flex items-center justify-center text-xl hover:bg-primaryDark active:scale-90 transition-transform z-10">
+                        <i class="fa-solid fa-plus"></i>
+                    </button>
+                `;
+                container.innerHTML = html;
+            },
+            workCard: function(work) {
+                const isActive = db.activeWorkId === work.id;
+                const totalRooms = work.rooms ? work.rooms.length : 0;
+                return `
+                    <div class="bg-white rounded-2xl p-4 shadow-sm border ${isActive ? 'border-primary ring-1 ring-primary' : 'border-slate-200'} transition-all cursor-pointer relative" onclick="views.obras.selectWork('${work.id}')">
+                        ${isActive ? '<span class="absolute top-0 right-0 bg-primary text-white text-[10px] font-bold px-2 py-1 rounded-bl-lg rounded-tr-xl uppercase tracking-wider">Activa</span>' : ''}
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="font-bold text-lg text-slate-800 pr-12">${work.name}</h3>
+                            <button onclick="event.stopPropagation(); views.obras.showOptions('${work.id}')" class="text-slate-400 p-2 hover:bg-slate-100 rounded-full -mt-2 -mr-2">
+                                <i class="fa-solid fa-ellipsis-vertical"></i>
+                            </button>
+                        </div>
+                        ${work.clientName ? `<p class="text-sm text-slate-600 mb-1"><i class="fa-regular fa-user mr-1 w-4"></i> ${work.clientName}</p>` : ''}
+                        <div class="flex gap-4 mt-3 text-xs text-slate-500">
+                            <span><i class="fa-solid fa-border-all mr-1"></i> ${totalRooms} Ambientes</span>
+                            ${work.materials ? `<span><i class="fa-solid fa-box mr-1"></i> ${work.materials.length} Mat.</span>` : ''}
+                        </div>
+                    </div>
+                `;
+            },
+            selectWork: function(id) {
+                db.activeWorkId = id;
+                saveData();
+                app.navigate('obras'); // Re-render to show active state
+            },
+            showOptions: function(id) {
+                const work = db.works.find(w => w.id === id);
+                const html = `
+                    <div class="p-4 space-y-2">
+                        <h3 class="font-bold text-lg mb-4 text-center border-b pb-2">${work.name}</h3>
+                        <button onclick="db.activeWorkId = '${id}'; saveData(); app.navigate('calculadora'); modal.close()" class="w-full text-left px-4 py-3 rounded-xl hover:bg-slate-50 text-primary font-medium flex items-center">
+                            <i class="fa-solid fa-arrow-right-to-bracket w-6"></i> Abrir Obra
+                        </button>
+                        <button onclick="views.obras.showForm('${id}');" class="w-full text-left px-4 py-3 rounded-xl hover:bg-slate-50 flex items-center text-slate-700">
+                            <i class="fa-solid fa-pen w-6"></i> Editar Datos
+                        </button>
+                        <button onclick="views.obras.deleteWork('${id}')" class="w-full text-left px-4 py-3 rounded-xl hover:bg-red-50 text-red-600 flex items-center">
+                            <i class="fa-solid fa-trash w-6"></i> Eliminar Obra
+                        </button>
+                    </div>
+                `;
+                modal.open(html);
+            },
+            showForm: function(id = null) {
+                const work = id ? db.works.find(w => w.id === id) : { name: '', clientName: '', clientAddress: '', clientContact: '', startDate: '', observations: '' };
+                const title = id ? 'Editar Obra' : 'Nueva Obra';
+                
+                const html = `
+                    <div class="p-4 flex flex-col h-full bg-slate-50 rounded-2xl">
+                        <div class="flex justify-between items-center mb-4">
+                            <h2 class="text-xl font-bold">${title}</h2>
+                            <button onclick="modal.close()" class="w-8 h-8 flex items-center justify-center rounded-full bg-slate-200 text-slate-600"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        <div class="space-y-4 overflow-y-auto flex-1 px-1">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Nombre de la obra *</label>
+                                <input type="text" id="w-name" value="${work.name}" class="w-full p-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary outline-none" placeholder="Ej: Casa familia Perez">
+                            </div>
+                            <div class="bg-white p-3 rounded-xl border border-slate-200">
+                                <h4 class="font-semibold text-sm mb-3 text-slate-700">Datos del Cliente</h4>
+                                <div class="space-y-3">
+                                    <input type="text" id="w-client" value="${work.clientName || ''}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none text-sm" placeholder="Nombre completo">
+                                    <input type="text" id="w-address" value="${work.clientAddress || ''}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none text-sm" placeholder="Dirección">
+                                    <input type="text" id="w-contact" value="${work.clientContact || ''}" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-lg outline-none text-sm" placeholder="Teléfono / Email">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Fecha estimada inicio</label>
+                                <input type="date" id="w-date" value="${work.startDate || ''}" class="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Observaciones</label>
+                                <textarea id="w-obs" class="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none h-24 text-sm" placeholder="Notas sobre la obra...">${work.observations || ''}</textarea>
+                            </div>
+                        </div>
+                        <div class="mt-4 pt-4 border-t border-slate-200">
+                            <button onclick="views.obras.saveWork('${id || ''}')" class="w-full bg-primary text-white font-bold py-3 rounded-xl active:bg-primaryDark">Guardar Obra</button>
+                        </div>
+                    </div>
+                `;
+                modal.open(html);
+            },
+            saveWork: function(id) {
+                const name = document.getElementById('w-name').value.trim();
+                if (!name) return modal.alert('Error', 'El nombre de la obra es obligatorio.');
+                
+                const newWork = {
+                    id: id || utils.generateId(),
+                    name: name,
+                    clientName: document.getElementById('w-client').value.trim(),
+                    clientAddress: document.getElementById('w-address').value.trim(),
+                    clientContact: document.getElementById('w-contact').value.trim(),
+                    startDate: document.getElementById('w-date').value,
+                    observations: document.getElementById('w-obs').value.trim(),
+                    rooms: id ? db.works.find(w=>w.id===id).rooms : [],
+                    materials: id ? db.works.find(w=>w.id===id).materials : [],
+                    labor: id ? db.works.find(w=>w.id===id).labor : [],
+                    budgetConfig: id ? db.works.find(w=>w.id===id).budgetConfig : {
+                        empresa: true, cliente: true, obra: true, areas: true, materiales: true, manoobra: true, resumen: true, observaciones: true
+                    }
+                };
+
+                if (id) {
+                    const idx = db.works.findIndex(w => w.id === id);
+                    db.works[idx] = newWork;
+                } else {
+                    db.works.push(newWork);
+                    db.activeWorkId = newWork.id; // Auto select new work
+                }
+                
+                saveData();
+                modal.close();
+                app.navigate('obras');
+            },
+            deleteWork: function(id) {
+                modal.confirm('Eliminar Obra', '¿Estás seguro? Se borrarán todos los ambientes, materiales y presupuestos de esta obra de forma permanente.', 'Eliminar', () => {
+                    db.works = db.works.filter(w => w.id !== id);
+                    if (db.activeWorkId === id) db.activeWorkId = null;
+                    saveData();
+                    app.navigate('obras');
+                }, true);
+            }
+        };
+
+        views.calculadora = {
+            render: function(container, work) {
+                document.getElementById('header-title').textContent = 'Calculadora de Superficies';
+                
+                if (!work) {
+                    container.innerHTML = app.requireActiveWork('Calculadora');
+                    return;
+                }
+
+                // Show Budget Button if work is active
+                const btn = document.getElementById('header-action-btn');
+                btn.classList.remove('hidden');
+
+                let totalArea = 0;
+                let totalLiters = 0;
+                let totalTape = 0;
+
+                const roomsHtml = work.rooms.map((room, index) => {
+                    const coats = room.coats || 2;
+                    const yieldUsed = room.yieldUsed || db.settings.calc.yield;
+                    const wallLabels = {lisa: 'Lisa', normal: 'Normal', porosa: 'Porosa'};
+                    
+                    totalArea += (room.totalArea || 0);
+                    totalLiters += (room.liters || 0);
+                    totalTape += (room.tapeMeters || 0);
+
+                    return `
+                        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-3 relative overflow-hidden">
+                            <div class="flex justify-between items-start mb-2">
+                                <h4 class="font-bold text-slate-800 text-lg">${room.name}</h4>
+                                <div class="flex gap-2">
+                                    <button onclick="views.calculadora.showForm(${index})" class="text-slate-400 hover:text-primary"><i class="fa-solid fa-pen"></i></button>
+                                    <button onclick="views.calculadora.deleteRoom(${index})" class="text-slate-400 hover:text-red-500"><i class="fa-solid fa-trash"></i></button>
+                                </div>
+                            </div>
+                            
+                            <div class="grid grid-cols-2 gap-y-2 text-xs text-slate-600 mb-4 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                                <div><span class="font-semibold">Sup. Total:</span> ${utils.formatNumber(room.grossArea || 0)} m²</div>
+                                <div><span class="font-semibold">Aberturas:</span> <span class="text-red-500">-${utils.formatNumber(room.deductions || 0)} m²</span></div>
+                                <div><span class="font-semibold">Sup. Neta:</span> <span class="text-slate-800 font-bold">${utils.formatNumber(room.netArea || 0)} m²</span></div>
+                                <div><span class="font-semibold">Estado:</span> ${wallLabels[room.wallState] || 'Lisa'}</div>
+                                <div><span class="font-semibold">Manos:</span> ${coats}</div>
+                                <div><span class="font-semibold">Rendimiento:</span> ${yieldUsed} m²/L</div>
+                            </div>
+                            
+                            ${room.damagedConfig && room.damagedConfig.enabled ? `
+                            <div class="mb-3 flex items-start gap-2 text-xs bg-red-50 p-2 rounded border border-red-100 text-red-800">
+                                <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+                                <div><span class="font-bold">Requiere reparación:</span> ${room.damagedConfig.walls.join(', ')}</div>
+                            </div>
+                            ` : ''}
+
+                            <div class="flex justify-between items-end mb-2">
+                                <div>
+                                    <p class="text-xs text-slate-500 uppercase font-semibold">Total a Pintar</p>
+                                    <p class="text-lg font-bold text-slate-800">${utils.formatNumber(room.totalArea)} m²</p>
+                                </div>
+                                <div class="text-right">
+                                    <p class="text-xs text-slate-500 uppercase font-semibold">Pintura Est.</p>
+                                    <p class="text-lg font-bold text-primary">${utils.formatNumber(room.liters, 1)} L</p>
+                                </div>
+                            </div>
+                            ${room.tapeMeters ? `
+                            <div class="border-t border-slate-100 pt-2 flex justify-between items-center text-sm">
+                                <span class="text-slate-500"><i class="fa-solid fa-tape mr-1"></i> Cinta calculada</span>
+                                <span class="font-bold text-amber-600">${utils.formatNumber(room.tapeMeters, 1)} m</span>
+                            </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+                container.innerHTML = `
+                    <div class="bg-primary text-white rounded-2xl p-5 mb-6 shadow-md shadow-primary/20">
+                        <h3 class="text-sm font-medium opacity-90 mb-1">Totales de Obra</h3>
+                        <div class="flex justify-between items-end">
+                            <div>
+                                <p class="text-3xl font-bold">${utils.formatNumber(totalArea)} m²</p>
+                            </div>
+                            <div class="text-right">
+                                <p class="text-sm opacity-90">Pintura Total</p>
+                                <p class="text-2xl font-bold">${utils.formatNumber(totalLiters, 1)} L</p>
+                            </div>
+                        </div>
+                        ${totalTape > 0 ? `
+                        <div class="mt-3 pt-3 border-t border-white/20 flex justify-between items-center">
+                            <span class="text-sm opacity-90">Cinta de enmascarar</span>
+                            <span class="font-bold text-lg">${utils.formatNumber(totalTape, 1)} m</span>
+                        </div>
+                        ` : ''}
+                        <p class="text-[10px] mt-2 opacity-80 text-right">* Basado en rendimiento de ${db.settings.calc.yield}m²/L</p>
+                    </div>
+                    
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-slate-700">Ambientes (${work.rooms.length})</h3>
+                        <button onclick="views.calculadora.showForm()" class="text-primary font-bold text-sm bg-blue-50 px-3 py-1 rounded-lg hover:bg-blue-100">+ Agregar</button>
+                    </div>
+
+                    ${roomsHtml || `<div class="text-center py-10 text-slate-400"><i class="fa-solid fa-cube text-3xl mb-3"></i><p>No hay ambientes agregados.</p></div>`}
+                `;
+            },
+            showForm: function(roomIndex = null) {
+                const work = utils.getActiveWork();
+                const room = roomIndex !== null ? work.rooms[roomIndex] : {
+                    name: '', l: '', w: '', h: '2.4', includeCeiling: false, wallState: 'lisa', openings: [], coats: 2,
+                    tapeConfig: { enabled: false, zocalos: true, techo: true, puertas: true, ventanas: true },
+                    damagedConfig: { enabled: false, walls: [], materials: [] }
+                };
+                const coats = room.coats || 2;
+                const tapeCfg = room.tapeConfig || { enabled: false, zocalos: true, techo: true, puertas: true, ventanas: true };
+                const dmg = room.damagedConfig || { enabled: false, walls: [], materials: [] };
+                
+                const s = db.settings.walls;
+                const html = `
+                    <div class="p-0 flex flex-col h-full bg-slate-50 rounded-2xl h-[90vh]">
+                        <div class="p-4 bg-white border-b sticky top-0 z-10 flex justify-between items-center">
+                            <h2 class="text-lg font-bold">${roomIndex !== null ? 'Editar' : 'Nuevo'} Ambiente</h2>
+                            <button onclick="modal.close()" class="w-8 h-8 bg-slate-100 rounded-full"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        <div class="p-4 overflow-y-auto flex-1 space-y-5">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Nombre</label>
+                                <input type="text" id="c-name" value="${room.name}" class="w-full p-3 bg-white border border-slate-200 rounded-xl" placeholder="Ej: Dormitorio Principal">
+                            </div>
+                            
+                            <div class="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Largo (m)</label>
+                                    <input type="number" id="c-l" value="${room.l}" step="0.01" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Ancho (m)</label>
+                                    <input type="number" id="c-w" value="${room.w}" step="0.01" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-center">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Alto (m)</label>
+                                    <input type="number" id="c-h" value="${room.h}" step="0.01" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-center">
+                                </div>
+                            </div>
+
+                            <div class="flex items-center bg-white p-3 border border-slate-200 rounded-xl">
+                                <input type="checkbox" id="c-ceiling" ${room.includeCeiling ? 'checked' : ''} class="w-5 h-5 rounded border-slate-300 text-primary focus:ring-primary">
+                                <label for="c-ceiling" class="ml-3 font-medium text-slate-700 flex-1">Incluir techo en el cálculo</label>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Estado general de la pared</label>
+                                    <select id="c-wallstate" class="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-sm font-medium">
+                                        <option value="lisa" ${room.wallState === 'lisa' ? 'selected' : ''}>Lisa (+0%)</option>
+                                        <option value="normal" ${room.wallState === 'normal' ? 'selected' : ''}>Normal (+${s.normal}%)</option>
+                                        <option value="porosa" ${room.wallState === 'porosa' ? 'selected' : ''}>Porosa (+${s.porosa}%)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Manos de pintura</label>
+                                    <select id="c-coats" class="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none text-sm font-medium">
+                                        <option value="1" ${coats === 1 ? 'selected' : ''}>1 mano</option>
+                                        <option value="2" ${coats === 2 ? 'selected' : ''}>2 manos (Rec.)</option>
+                                        <option value="3" ${coats === 3 ? 'selected' : ''}>3 manos</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Cinta de enmascarar -->
+                            <div class="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between mb-1">
+                                    <label for="c-calc-tape" class="font-semibold text-sm text-amber-900 flex-1 cursor-pointer">Calcular cinta de enmascarar</label>
+                                    <input type="checkbox" id="c-calc-tape" ${tapeCfg.enabled ? 'checked' : ''} onchange="document.getElementById('tape-options').classList.toggle('hidden', !this.checked)" class="w-5 h-5 rounded border-amber-300 text-amber-600 focus:ring-amber-500">
+                                </div>
+                                <div id="tape-options" class="${tapeCfg.enabled ? '' : 'hidden'} mt-3 pt-3 border-t border-amber-200 space-y-2">
+                                    <p class="text-xs text-amber-800 mb-2 font-medium">¿Qué elementos deseas proteger?</p>
+                                    <label class="flex items-center text-sm text-slate-700"><input type="checkbox" id="t-zocalos" ${tapeCfg.zocalos ? 'checked' : ''} class="mr-2 text-amber-600 rounded border-amber-300"> Zócalos</label>
+                                    <label class="flex items-center text-sm text-slate-700"><input type="checkbox" id="t-techo" ${tapeCfg.techo ? 'checked' : ''} class="mr-2 text-amber-600 rounded border-amber-300"> Bordes y encuentros (Techos)</label>
+                                    <label class="flex items-center text-sm text-slate-700"><input type="checkbox" id="t-puertas" ${tapeCfg.puertas ? 'checked' : ''} class="mr-2 text-amber-600 rounded border-amber-300"> Marcos de puertas</label>
+                                    <label class="flex items-center text-sm text-slate-700"><input type="checkbox" id="t-ventanas" ${tapeCfg.ventanas ? 'checked' : ''} class="mr-2 text-amber-600 rounded border-amber-300"> Marcos de ventanas</label>
+                                </div>
+                            </div>
+
+                            <!-- Paredes Dañadas (Reparaciones) -->
+                            <div class="bg-red-50 border border-red-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between mb-1">
+                                    <label for="c-calc-damage" class="font-semibold text-sm text-red-900 flex-1 cursor-pointer">¿Hay paredes dañadas?</label>
+                                    <input type="checkbox" id="c-calc-damage" ${dmg.enabled ? 'checked' : ''} onchange="document.getElementById('damage-options').classList.toggle('hidden', !this.checked)" class="w-5 h-5 rounded border-red-300 text-red-600 focus:ring-red-500">
+                                </div>
+                                <div id="damage-options" class="${dmg.enabled ? '' : 'hidden'} mt-3 pt-3 border-t border-red-200 space-y-4">
+                                    <div>
+                                        <p class="text-xs text-red-800 mb-2 font-medium">¿Qué paredes están dañadas?</p>
+                                        <div class="grid grid-cols-2 gap-2">
+                                            ${['Norte', 'Sur', 'Este', 'Oeste'].map(w => `<label class="flex items-center text-sm text-slate-700"><input type="checkbox" class="mr-2 text-red-600 rounded border-red-300 dmg-wall" value="Pared ${w}" ${dmg.walls.includes('Pared '+w) ? 'checked' : ''}> Pared ${w}</label>`).join('')}
+                                            <label class="flex items-center text-sm text-slate-700"><input type="checkbox" class="mr-2 text-red-600 rounded border-red-300 dmg-wall" value="Techo" ${dmg.walls.includes('Techo') ? 'checked' : ''}> Techo</label>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs text-red-800 mb-2 font-medium">¿Qué materiales necesita esta reparación?</p>
+                                        <div class="grid grid-cols-2 gap-2">
+                                            ${['Enduido', 'Masilla', 'Revoque', 'Fijador', 'Sellador', 'Lija', 'Espátula', 'Malla', 'Otro material'].map(m => `<label class="flex items-center text-sm text-slate-700"><input type="checkbox" class="mr-2 text-red-600 rounded border-red-300 dmg-mat" value="${m}" ${dmg.materials.includes(m) ? 'checked' : ''}> ${m}</label>`).join('')}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="bg-white border border-slate-200 rounded-xl p-3">
+                                <div class="flex justify-between items-center mb-3">
+                                    <h4 class="font-semibold text-sm text-slate-700">Aberturas a descontar</h4>
+                                </div>
+                                <div id="openings-list" class="space-y-2 mb-3">
+                                    <!-- Populated by JS -->
+                                </div>
+                                <div class="flex gap-2">
+                                    <select id="new-opening-type" class="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none">
+                                        <option value="door">Puerta (${db.settings.openings.door}m²)</option>
+                                        <option value="windowL">Ventana G (${db.settings.openings.windowL}m²)</option>
+                                        <option value="windowM">Ventana M (${db.settings.openings.windowM}m²)</option>
+                                        <option value="windowS">Ventana P (${db.settings.openings.windowS}m²)</option>
+                                        <option value="closet">Placard (${db.settings.openings.closet}m²)</option>
+                                    </select>
+                                    <button onclick="views.calculadora.addOpening()" class="bg-slate-800 text-white px-4 rounded-lg text-sm font-bold">Añadir</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-white border-t mt-auto">
+                            <button onclick="views.calculadora.saveRoom(${roomIndex})" class="w-full bg-primary text-white font-bold py-3 rounded-xl active:bg-primaryDark text-lg">Guardar y Calcular</button>
+                        </div>
+                    </div>
+                `;
+                modal.open(html);
+                this.tempOpenings = [...(room.openings || [])];
+                this.renderOpeningsList();
+            },
+            tempOpenings: [],
+            addOpening: function() {
+                const type = document.getElementById('new-opening-type').value;
+                this.tempOpenings.push(type);
+                this.renderOpeningsList();
+            },
+            removeOpening: function(idx) {
+                this.tempOpenings.splice(idx, 1);
+                this.renderOpeningsList();
+            },
+            renderOpeningsList: function() {
+                const container = document.getElementById('openings-list');
+                const labels = { door: 'Puerta', windowL: 'Ventana G.', windowM: 'Ventana M.', windowS: 'Ventana P.', closet: 'Placard' };
+                if (this.tempOpenings.length === 0) {
+                    container.innerHTML = '<p class="text-xs text-slate-400 italic">No hay aberturas descontadas.</p>';
+                    return;
+                }
+                container.innerHTML = this.tempOpenings.map((type, idx) => `
+                    <div class="flex justify-between items-center bg-slate-50 p-2 rounded border border-slate-100">
+                        <span class="text-sm text-slate-600"><i class="fa-solid fa-minus text-red-400 mr-2 text-xs"></i> ${labels[type]} (${db.settings.openings[type]}m²)</span>
+                        <button onclick="views.calculadora.removeOpening(${idx})" class="text-slate-400 hover:text-red-500 px-2"><i class="fa-solid fa-times"></i></button>
+                    </div>
+                `).join('');
+            },
+            saveRoom: function(idx) {
+                const name = document.getElementById('c-name').value.trim();
+                const l = parseFloat(document.getElementById('c-l').value);
+                const w = parseFloat(document.getElementById('c-w').value);
+                const h = parseFloat(document.getElementById('c-h').value);
+                const includeCeiling = document.getElementById('c-ceiling').checked;
+                const wallState = document.getElementById('c-wallstate').value;
+                const coats = parseInt(document.getElementById('c-coats').value) || 2;
+
+                if (!name || isNaN(l) || isNaN(w) || isNaN(h)) {
+                    return modal.alert('Faltan datos', 'Por favor completa el nombre y las 3 medidas.');
+                }
+
+                // Calculate paint
+                let wallArea = 2 * (l + w) * h;
+                let ceilingArea = includeCeiling ? (l * w) : 0;
+                let grossArea = wallArea + ceilingArea;
+                
+                let deductions = this.tempOpenings.reduce((sum, type) => sum + db.settings.openings[type], 0);
+                let netArea = Math.max(0, grossArea - deductions); 
+
+                let modifier = (db.settings.walls[wallState] || 0) / 100;
+                let adjustedArea = netArea * (1 + modifier);
+                let totalArea = adjustedArea * coats;
+                
+                let yieldPerLiter = parseFloat(db.settings.calc.yield) || 12;
+                let liters = totalArea / yieldPerLiter;
+
+                // Calculate tape
+                let tapeConfig = { enabled: false, zocalos: false, techo: false, puertas: false, ventanas: false };
+                let tapeMeters = 0;
+                
+                if (document.getElementById('c-calc-tape').checked) {
+                    tapeConfig = {
+                        enabled: true,
+                        zocalos: document.getElementById('t-zocalos').checked,
+                        techo: document.getElementById('t-techo').checked,
+                        puertas: document.getElementById('t-puertas').checked,
+                        ventanas: document.getElementById('t-ventanas').checked
+                    };
+                    
+                    const perimetro = 2 * (l + w);
+                    if (tapeConfig.zocalos) tapeMeters += perimetro;
+                    if (tapeConfig.techo) tapeMeters += perimetro;
+                    
+                    if (tapeConfig.puertas) {
+                        const doorsCount = this.tempOpenings.filter(o => o === 'door').length;
+                        tapeMeters += (doorsCount * 5.2); // approx 2+2+1.2
+                    }
+                    if (tapeConfig.ventanas) {
+                        const windowsCount = this.tempOpenings.filter(o => o.startsWith('window')).length;
+                        tapeMeters += (windowsCount * 4); // approx 4m per window
+                    }
+                }
+
+                // Calculate Damaged Walls configuration
+                const damagedConfig = {
+                    enabled: document.getElementById('c-calc-damage').checked,
+                    walls: Array.from(document.querySelectorAll('.dmg-wall:checked')).map(el => el.value),
+                    materials: Array.from(document.querySelectorAll('.dmg-mat:checked')).map(el => el.value)
+                };
+
+                const roomObj = {
+                    name, l, w, h, includeCeiling, wallState, coats, yieldUsed: yieldPerLiter,
+                    openings: [...this.tempOpenings],
+                    wallArea, ceilingArea, grossArea, deductions, netArea, adjustedArea, totalArea, liters,
+                    tapeConfig, tapeMeters, damagedConfig
+                };
+
+                const work = utils.getActiveWork();
+                if (idx !== null) {
+                    work.rooms[idx] = roomObj;
+                } else {
+                    work.rooms.push(roomObj);
+                }
+                
+                saveData();
+                modal.close();
+                app.navigate('calculadora');
+            },
+            deleteRoom: function(idx) {
+                modal.confirm('Eliminar ambiente', '¿Quitar este ambiente del cálculo?', 'Eliminar', () => {
+                    const work = utils.getActiveWork();
+                    work.rooms.splice(idx, 1);
+                    saveData();
+                    app.navigate('calculadora');
+                }, true);
+            },
+            suggestMaterial: function(type, qty, unit) {
+                views.materiales.openAddFromLibraryModal(`Sugerencia: Añadir ${type}`, qty, unit);
+            }
+        };
+
+        views.materiales = {
+            viewType: 'work', // 'work' or 'library'
+            render: function(container, work) {
+                document.getElementById('header-title').textContent = 'Materiales';
+                if(work) {
+                    document.getElementById('header-action-btn').classList.remove('hidden');
+                }
+
+                // Determine what tabs to show based on context
+                const hasWork = !!work;
+                if (!hasWork) this.viewType = 'library'; // Force library if no work
+
+                let html = '';
+                
+                if (hasWork) {
+                    html += `
+                        <div class="flex bg-slate-200 p-1 rounded-xl mb-4">
+                            <button onclick="views.materiales.switchView('work')" class="flex-1 py-2 text-sm font-medium rounded-lg ${this.viewType === 'work' ? 'bg-white shadow-sm text-primary' : 'text-slate-500'}">En esta obra</button>
+                            <button onclick="views.materiales.switchView('library')" class="flex-1 py-2 text-sm font-medium rounded-lg ${this.viewType === 'library' ? 'bg-white shadow-sm text-primary' : 'text-slate-500'}">Biblioteca General</button>
+                        </div>
+                    `;
+                }
+
+                if (this.viewType === 'library') {
+                    html += this.renderLibrary();
+                } else {
+                    html += this.renderWorkMaterials(work);
+                }
+
+                container.innerHTML = html;
+            },
+            switchView: function(type) {
+                this.viewType = type;
+                app.navigate('materiales');
+            },
+            
+            // --- WORK MATERIALS LOGIC ---
+            renderWorkMaterials: function(work) {
+                let total = 0;
+                
+                // Reminders Logic
+                let remindersHtml = '';
+                let totalTape = work.rooms.reduce((sum, r) => sum + (r.tapeMeters || 0), 0);
+                let totalLiters = work.rooms.reduce((sum, r) => sum + (r.liters || 0), 0);
+
+                if (totalLiters > 0 || totalTape > 0) {
+                    remindersHtml += `
+                    <div class="bg-amber-50 p-3 rounded-xl mb-3 border border-amber-200 shadow-sm">
+                        <h4 class="font-bold text-amber-900 text-sm mb-2"><i class="fa-solid fa-paint-roller mr-1"></i> Cálculos sugeridos</h4>
+                        <div class="space-y-2">
+                            ${totalLiters > 0 ? `
+                            <div class="flex justify-between items-center bg-white p-2 rounded-lg border border-amber-100">
+                                <span class="text-sm text-slate-700 font-medium">Pintura (aprox. ${Math.ceil(totalLiters)} L)</span>
+                                <div class="flex gap-1">
+                                    <button onclick="views.materiales.openAddFromLibraryModal('Sugerencia: Pintura', ${Math.ceil(totalLiters)}, 'L')" class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase"><i class="fa-solid fa-book mr-1"></i> Biblioteca</button>
+                                    <button onclick="views.materiales.showWorkMaterialForm(null, {product: 'Pintura', qty: ${Math.ceil(totalLiters)}})" class="bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase"><i class="fa-solid fa-plus mr-1"></i> Obra</button>
+                                </div>
+                            </div>` : ''}
+                            ${totalTape > 0 ? `
+                            <div class="flex justify-between items-center bg-white p-2 rounded-lg border border-amber-100">
+                                <span class="text-sm text-slate-700 font-medium">Cinta (aprox. ${Math.ceil(totalTape)} m)</span>
+                                <div class="flex gap-1">
+                                    <button onclick="views.materiales.openAddFromLibraryModal('Sugerencia: Cinta', ${Math.ceil(totalTape)}, 'm')" class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase"><i class="fa-solid fa-book mr-1"></i> Biblioteca</button>
+                                    <button onclick="views.materiales.showWorkMaterialForm(null, {product: 'Cinta de Enmascarar', qty: ${Math.ceil(totalTape)}})" class="bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase"><i class="fa-solid fa-plus mr-1"></i> Obra</button>
+                                </div>
+                            </div>` : ''}
+                        </div>
+                    </div>`;
+                }
+
+                let damageReminders = '';
+                work.rooms.forEach(r => {
+                    if (r.damagedConfig && r.damagedConfig.enabled) {
+                        let wallsStr = r.damagedConfig.walls.join(', ');
+                        let matsHtml = (r.damagedConfig.materials || []).map(m => `
+                            <div class="flex justify-between items-center bg-white p-2 rounded-lg border border-red-100 mt-1.5">
+                                <span class="text-sm text-slate-700 font-medium">${m}</span>
+                                <div class="flex gap-1">
+                                    <button onclick="views.materiales.openAddFromLibraryModal('Sugerencia: ${m}', 1, 'un')" class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase"><i class="fa-solid fa-book mr-1"></i> Biblioteca</button>
+                                    <button onclick="views.materiales.showWorkMaterialForm(null, {product: '${m}', qty: 1})" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase"><i class="fa-solid fa-plus mr-1"></i> Obra</button>
+                                </div>
+                            </div>
+                        `).join('');
+
+                        damageReminders += `
+                        <div class="bg-red-50 p-3 rounded-xl mb-3 border border-red-200 shadow-sm">
+                            <h4 class="font-bold text-red-900 text-sm mb-1"><i class="fa-solid fa-trowel mr-1"></i> Reparaciones: ${r.name}</h4>
+                            <p class="text-[11px] text-red-700 mb-2 leading-tight"><b>Paredes dañadas:</b><br>${wallsStr || 'No especificadas'}</p>
+                            ${matsHtml || '<p class="text-[11px] text-slate-500 italic bg-white p-2 rounded-lg border border-red-100">Sin materiales especificados.</p>'}
+                        </div>`;
+                    }
+                });
+                
+                const finalReminders = (remindersHtml || damageReminders) ? `
+                    <div class="mb-6">
+                        <h3 class="font-bold text-slate-700 mb-3 flex items-center"><i class="fa-solid fa-bell text-amber-500 mr-2"></i> Recordatorios de Materiales</h3>
+                        ${remindersHtml}
+                        ${damageReminders}
+                    </div>
+                ` : '';
+                
+                const itemsHtml = work.materials.map((m, idx) => {
+                    const subtotal = (m.price || 0) * (m.qty || 1);
+                    total += subtotal;
+                    return `
+                        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 mb-2 flex justify-between items-center">
+                            <div class="flex-1">
+                                <p class="font-bold text-slate-800 text-sm leading-tight mb-1">${m.product} <span class="text-slate-400 font-normal ml-1">${m.variant}</span></p>
+                                <p class="text-xs text-slate-500 mb-1">${m.brand} • ${m.presentation}</p>
+                                <p class="text-xs font-semibold text-primary">${m.qty} x ${utils.formatMoney(m.price)}</p>
+                            </div>
+                            <div class="text-right ml-2 flex flex-col justify-between h-full">
+                                <p class="font-bold text-slate-800">${utils.formatMoney(subtotal)}</p>
+                                <div class="mt-2 text-right">
+                                     <button onclick="views.materiales.editWorkMaterial(${idx})" class="text-slate-400 p-1"><i class="fa-solid fa-pen"></i></button>
+                                     <button onclick="views.materiales.deleteWorkMaterial(${idx})" class="text-red-400 p-1"><i class="fa-solid fa-trash"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="bg-slate-800 text-white rounded-xl p-4 mb-4 flex justify-between items-center shadow-lg">
+                        <div>
+                            <p class="text-xs opacity-70 uppercase tracking-wide">Total Materiales Obra</p>
+                            <p class="text-2xl font-bold">${utils.formatMoney(total)}</p>
+                        </div>
+                    </div>
+                    <div class="flex gap-2 mb-4">
+                        <button onclick="views.materiales.openAddFromLibraryModal()" class="flex-1 bg-white border border-primary text-primary font-semibold py-2 rounded-xl flex items-center justify-center shadow-sm">
+                            <i class="fa-solid fa-book-open mr-2"></i> De Biblioteca
+                        </button>
+                        <button onclick="views.materiales.showWorkMaterialForm()" class="flex-1 bg-primary text-white font-semibold py-2 rounded-xl flex items-center justify-center shadow-sm">
+                            <i class="fa-solid fa-plus mr-2"></i> Nuevo
+                        </button>
+                    </div>
+                    ${finalReminders}
+                    <h3 class="font-bold text-slate-700 mb-3 flex items-center"><i class="fa-solid fa-box text-primary mr-2"></i> Materiales Agregados a Obra</h3>
+                    ${itemsHtml || '<div class="text-center py-10 bg-white border border-slate-200 rounded-xl text-slate-400"><p>Aún no has confirmado ningún material para esta obra.</p></div>'}
+                `;
+            },
+            showWorkMaterialForm: function(idx = null, libItem = null) {
+                const work = utils.getActiveWork();
+                let m = { product: '', brand: '', variant: '', presentation: '', price: '', qty: 1 };
+                if (idx !== null) {
+                    m = work.materials[idx];
+                } else if (libItem) {
+                    m = { ...libItem, qty: 1 }; // copy from library
+                }
+
+                const html = `
+                    <div class="p-4 flex flex-col h-full bg-slate-50 rounded-2xl">
+                        <div class="flex justify-between items-center mb-4">
+                            <h2 class="text-lg font-bold">${idx !== null ? 'Editar Material' : 'Agregar a Obra'}</h2>
+                            <button onclick="modal.close()" class="w-8 h-8 rounded-full bg-slate-200 text-slate-600"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        <div class="space-y-3 flex-1">
+                            <input type="text" id="m-prod" value="${m.product}" placeholder="Producto (Ej. Pintura Interior)" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-semibold">
+                            <div class="grid grid-cols-2 gap-3">
+                                <input type="text" id="m-brand" value="${m.brand}" placeholder="Marca" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm">
+                                <input type="text" id="m-var" value="${m.variant}" placeholder="Variante (Mate)" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm">
+                            </div>
+                            <input type="text" id="m-pres" value="${m.presentation}" placeholder="Presentación (Ej. 20 Lts)" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm">
+                            <div class="grid grid-cols-2 gap-3 bg-blue-50 p-3 rounded-xl border border-blue-100">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 mb-1">Precio Unit.</label>
+                                    <input type="number" id="m-price" value="${m.price}" class="w-full p-3 bg-white border border-slate-200 rounded-lg text-sm font-bold text-primary">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-500 mb-1">Cantidad</label>
+                                    <input type="number" id="m-qty" value="${m.qty}" min="1" class="w-full p-3 bg-white border border-slate-200 rounded-lg text-sm font-bold text-center">
+                                </div>
+                            </div>
+                        </div>
+                        <button onclick="views.materiales.saveWorkMaterial(${idx})" class="mt-4 w-full bg-primary text-white font-bold py-3 rounded-xl">Guardar en Obra</button>
+                    </div>
+                `;
+                modal.open(html);
+            },
+            saveWorkMaterial: function(idx) {
+                const work = utils.getActiveWork();
+                const m = {
+                    product: document.getElementById('m-prod').value,
+                    brand: document.getElementById('m-brand').value,
+                    variant: document.getElementById('m-var').value,
+                    presentation: document.getElementById('m-pres').value,
+                    price: parseFloat(document.getElementById('m-price').value) || 0,
+                    qty: parseFloat(document.getElementById('m-qty').value) || 1
+                };
+                if (!m.product) return modal.alert('Error', 'Ingresa el nombre del producto');
+                
+                if (idx !== null) { work.materials[idx] = m; } else { work.materials.push(m); }
+                saveData();
+                modal.close();
+                app.navigate('materiales');
+            },
+            deleteWorkMaterial: function(idx) {
+                const work = utils.getActiveWork();
+                work.materials.splice(idx, 1);
+                saveData();
+                app.navigate('materiales');
+            },
+            openAddFromLibraryModal: function(suggestionTitle = null, suggestedQty = null, unit = '') {
+                if (db.library.length === 0) return modal.alert('Biblioteca vacía', 'Primero añade materiales a la biblioteca general para poder usarlos en tus obras.');
+                
+                // Detect if the call comes from a calculator suggestion
+                let isSuggestion = typeof suggestionTitle === 'string';
+                let headerText = isSuggestion ? suggestionTitle : 'Seleccionar de Biblioteca';
+                let suggestionInfo = (isSuggestion && suggestedQty) 
+                    ? `<div class="bg-blue-50 text-blue-800 text-xs p-3 rounded-xl mb-3 border border-blue-100 flex items-start shadow-sm"><i class="fa-solid fa-info-circle mt-0.5 mr-2 text-blue-500"></i><div>Estás agregando un material requerido según el cálculo (<b>${suggestedQty} ${unit}</b>). Se añadirá como 1 unidad a la obra por defecto, tú decides la presentación y el precio final.</div></div>` 
+                    : '';
+
+                const html = `
+                    <div class="p-4 flex flex-col h-full bg-slate-50 rounded-2xl h-[80vh]">
+                        <div class="flex justify-between items-center mb-4">
+                            <h2 class="text-lg font-bold">${headerText}</h2>
+                            <button onclick="modal.close()" class="w-8 h-8 rounded-full bg-slate-200 text-slate-600"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        ${suggestionInfo}
+                        <div class="flex-1 overflow-y-auto space-y-2">
+                            ${db.library.map((item, i) => `
+                                <div onclick="views.materiales.showWorkMaterialForm(null, db.library[${i}])" class="bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center cursor-pointer hover:border-primary">
+                                    <div>
+                                        <p class="font-bold text-sm text-slate-800">${item.product}</p>
+                                        <p class="text-xs text-slate-500">${item.brand} • ${item.presentation}</p>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="font-bold text-primary text-sm">${utils.formatMoney(item.price)}</p>
+                                        <p class="text-[10px] text-slate-400">Tocar para añadir</p>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+                modal.open(html);
+            },
+
+            // --- LIBRARY LOGIC ---
+            renderLibrary: function() {
+                const itemsHtml = db.library.map((m, idx) => `
+                    <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 mb-2 flex justify-between items-center">
+                        <div class="flex-1">
+                            <p class="font-bold text-slate-800 text-sm mb-1">${m.product}</p>
+                            <p class="text-xs text-slate-500">${m.brand} • ${m.variant} • ${m.presentation}</p>
+                        </div>
+                        <div class="text-right ml-2 flex flex-col justify-between items-end h-full">
+                            <p class="font-bold text-slate-600 bg-slate-100 px-2 py-1 rounded-md text-sm mb-2">${utils.formatMoney(m.price)}</p>
+                            <div class="flex gap-2">
+                                <button onclick="views.materiales.showLibraryForm(${idx})" class="text-slate-400"><i class="fa-solid fa-pen"></i></button>
+                                <button onclick="views.materiales.deleteLibraryItem(${idx})" class="text-red-400"><i class="fa-solid fa-trash"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+
+                return `
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-slate-700">Catálogo Base (${db.library.length})</h3>
+                        <div class="flex gap-2">
+                            <button onclick="views.materiales.exportLibrary()" class="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center"><i class="fa-solid fa-download"></i></button>
+                            <button onclick="document.getElementById('import-file').click()" class="w-8 h-8 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center"><i class="fa-solid fa-upload"></i></button>
+                            <input type="file" id="import-file" class="hidden" accept=".json" onchange="views.materiales.importLibrary(event)">
+                        </div>
+                    </div>
+                    ${itemsHtml || '<div class="text-center py-10 text-slate-400"><p>Biblioteca vacía.</p></div>'}
+                    <button onclick="views.materiales.showLibraryForm()" class="fixed bottom-20 right-4 w-14 h-14 bg-primary text-white rounded-full shadow-lg flex items-center justify-center text-xl hover:bg-primaryDark z-10">
+                        <i class="fa-solid fa-plus"></i>
+                    </button>
+                `;
+            },
+            showLibraryForm: function(idx = null) {
+                let m = idx !== null ? db.library[idx] : { product: '', brand: '', variant: '', presentation: '', price: '' };
+                const html = `
+                    <div class="p-4 flex flex-col h-full bg-slate-50 rounded-2xl">
+                        <div class="flex justify-between items-center mb-4">
+                            <h2 class="text-lg font-bold">${idx !== null ? 'Editar' : 'Nuevo'} Material Base</h2>
+                            <button onclick="modal.close()" class="w-8 h-8 rounded-full bg-slate-200 text-slate-600"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        <div class="space-y-3">
+                            <input type="text" id="l-prod" value="${m.product}" placeholder="Producto *" class="w-full p-3 bg-white border border-slate-200 rounded-xl font-semibold">
+                            <input type="text" id="l-brand" value="${m.brand}" placeholder="Marca" class="w-full p-3 bg-white border border-slate-200 rounded-xl">
+                            <input type="text" id="l-var" value="${m.variant}" placeholder="Variante (ej. Mate, Satinado)" class="w-full p-3 bg-white border border-slate-200 rounded-xl">
+                            <input type="text" id="l-pres" value="${m.presentation}" placeholder="Presentación (ej. 20L, 4Kg)" class="w-full p-3 bg-white border border-slate-200 rounded-xl">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 mb-1 ml-1">Precio Base Guardado</label>
+                                <input type="number" id="l-price" value="${m.price}" placeholder="Precio $" class="w-full p-3 bg-white border border-slate-200 rounded-xl font-bold">
+                            </div>
+                        </div>
+                        <button onclick="views.materiales.saveLibraryItem(${idx})" class="mt-6 w-full bg-slate-800 text-white font-bold py-3 rounded-xl">Guardar en Biblioteca</button>
+                    </div>
+                `;
+                modal.open(html);
+            },
+            saveLibraryItem: function(idx) {
+                const m = {
+                    product: document.getElementById('l-prod').value,
+                    brand: document.getElementById('l-brand').value,
+                    variant: document.getElementById('l-var').value,
+                    presentation: document.getElementById('l-pres').value,
+                    price: parseFloat(document.getElementById('l-price').value) || 0
+                };
+                if (!m.product) return modal.alert('Error', 'Ingresa el nombre del producto');
+                if (idx !== null) { db.library[idx] = m; } else { db.library.push(m); }
+                saveData();
+                modal.close();
+                app.navigate('materiales');
+            },
+            deleteLibraryItem: function(idx) {
+                db.library.splice(idx, 1);
+                saveData();
+                app.navigate('materiales');
+            },
+            exportLibrary: function() {
+                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db.library));
+                const dlAnchorElem = document.createElement('a');
+                dlAnchorElem.setAttribute("href", dataStr);
+                dlAnchorElem.setAttribute("download", "pintorpro_biblioteca.json");
+                dlAnchorElem.click();
+            },
+            importLibrary: function(event) {
+                const file = event.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const importedData = JSON.parse(e.target.result);
+                        if (Array.isArray(importedData)) {
+                            modal.confirm('Importar Biblioteca', `Se encontraron ${importedData.length} materiales. ¿Deseas reemplazar tu biblioteca actual?`, 'Reemplazar', () => {
+                                db.library = importedData;
+                                saveData();
+                                app.navigate('materiales');
+                                modal.alert('Éxito', 'Biblioteca importada correctamente.');
+                            });
+                        } else {
+                            modal.alert('Error', 'El archivo no tiene el formato correcto.');
+                        }
+                    } catch (error) {
+                        modal.alert('Error', 'No se pudo leer el archivo JSON.');
+                    }
+                };
+                reader.readAsText(file);
+                event.target.value = ''; // reset input
+            }
+        };
+
+        views.labor = {
+            render: function(container, work) {
+                document.getElementById('header-title').textContent = 'Mano de Obra';
+                
+                if (!work) {
+                    container.innerHTML = app.requireActiveWork('Mano de Obra');
+                    return;
+                }
+                
+                document.getElementById('header-action-btn').classList.remove('hidden');
+
+                let grandTotal = 0;
+                const itemsHtml = work.labor.map((l, idx) => {
+                    grandTotal += l.total;
+                    let desc = '';
+                    if (l.type === 'total') desc = 'Costo Fijo Total';
+                    if (l.type === 'hour') desc = `${l.qty} hs a ${utils.formatMoney(l.rate)}/h`;
+                    if (l.type === 'day') desc = `${l.qty} jorn. a ${utils.formatMoney(l.rate)}/j`;
+
+                    return `
+                        <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 mb-3 flex justify-between items-center">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-orange-100 text-orange-500 flex items-center justify-center">
+                                    <i class="fa-solid fa-user"></i>
+                                </div>
+                                <div>
+                                    <p class="font-bold text-slate-800 text-sm">${l.name}</p>
+                                    <p class="text-xs text-slate-500">${desc}</p>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <p class="font-bold text-slate-800 mb-1">${utils.formatMoney(l.total)}</p>
+                                <div class="flex gap-2 justify-end">
+                                    <button onclick="views.labor.showForm(${idx})" class="text-slate-400 hover:text-primary"><i class="fa-solid fa-pen"></i></button>
+                                    <button onclick="views.labor.delete(${idx})" class="text-red-400 hover:text-red-500"><i class="fa-solid fa-trash"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                container.innerHTML = `
+                    <div class="bg-orange-500 text-white rounded-2xl p-5 mb-6 shadow-md">
+                        <h3 class="text-sm font-medium opacity-90 mb-1">Total Mano de Obra</h3>
+                        <p class="text-3xl font-bold">${utils.formatMoney(grandTotal)}</p>
+                    </div>
+                    
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="font-bold text-slate-700">Pintores (${work.labor.length})</h3>
+                        <button onclick="views.labor.showForm()" class="text-orange-500 font-bold text-sm bg-orange-50 px-3 py-1 rounded-lg hover:bg-orange-100">+ Agregar</button>
+                    </div>
+
+                    ${itemsHtml || `<div class="text-center py-10 text-slate-400"><i class="fa-solid fa-users text-3xl mb-3"></i><p>No has asignado mano de obra.</p></div>`}
+                `;
+            },
+            showForm: function(idx = null) {
+                const work = utils.getActiveWork();
+                const l = idx !== null ? work.labor[idx] : { name: `Pintor ${work.labor.length + 1}`, type: 'total', rate: '', qty: '', total: 0 };
+                
+                const html = `
+                    <div class="p-4 flex flex-col h-full bg-slate-50 rounded-2xl">
+                        <div class="flex justify-between items-center mb-4">
+                            <h2 class="text-lg font-bold">${idx !== null ? 'Editar' : 'Agregar'} Pintor</h2>
+                            <button onclick="modal.close()" class="w-8 h-8 rounded-full bg-slate-200 text-slate-600"><i class="fa-solid fa-times"></i></button>
+                        </div>
+                        <div class="space-y-4 flex-1">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Nombre / Identificador</label>
+                                <input type="text" id="lb-name" value="${l.name}" class="w-full p-3 bg-white border border-slate-200 rounded-xl">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Tipo de Cotización</label>
+                                <select id="lb-type" class="w-full p-3 bg-white border border-slate-200 rounded-xl outline-none" onchange="views.labor.updateFields()">
+                                    <option value="total" ${l.type === 'total' ? 'selected' : ''}>Opción 1: Monto Total Fijo</option>
+                                    <option value="hour" ${l.type === 'hour' ? 'selected' : ''}>Opción 2: Por Hora</option>
+                                    <option value="day" ${l.type === 'day' ? 'selected' : ''}>Opción 3: Por Jornada / Día</option>
+                                </select>
+                            </div>
+
+                            <div id="fields-dynamic" class="p-4 bg-white border border-slate-200 rounded-xl">
+                                <!-- JS populated -->
+                            </div>
+                            
+                            <div class="bg-orange-50 p-4 rounded-xl border border-orange-100 text-center">
+                                <p class="text-xs text-orange-600 font-bold uppercase mb-1">Subtotal Calculado</p>
+                                <p id="lb-calc-total" class="text-2xl font-bold text-orange-600">${utils.formatMoney(l.total)}</p>
+                            </div>
+                        </div>
+                        <button onclick="views.labor.save(${idx})" class="mt-4 w-full bg-orange-500 text-white font-bold py-3 rounded-xl active:bg-orange-600">Guardar</button>
+                    </div>
+                `;
+                modal.open(html);
+                this.tempData = { ...l };
+                this.updateFields();
+            },
+            tempData: {},
+            updateFields: function() {
+                const type = document.getElementById('lb-type').value;
+                const container = document.getElementById('fields-dynamic');
+                let html = '';
+
+                // Capture current values if they exist in DOM to persist across select changes
+                const domRate = document.getElementById('lb-rate') ? document.getElementById('lb-rate').value : this.tempData.rate;
+                const domQty = document.getElementById('lb-qty') ? document.getElementById('lb-qty').value : this.tempData.qty;
+                const domTotal = document.getElementById('lb-total-direct') ? document.getElementById('lb-total-direct').value : this.tempData.total;
+
+                if (type === 'total') {
+                    html = `
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Monto Total ($)</label>
+                        <input type="number" id="lb-total-direct" value="${type===this.tempData.type ? this.tempData.total : domTotal || ''}" oninput="views.labor.calcTotal()" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-lg text-center">
+                    `;
+                } else {
+                    const labelRate = type === 'hour' ? 'Precio por Hora' : 'Precio por Jornada';
+                    const labelQty = type === 'hour' ? 'Cant. de Horas' : 'Cant. de Jornadas';
+                    html = `
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">${labelRate}</label>
+                                <input type="number" id="lb-rate" value="${type===this.tempData.type ? this.tempData.rate : domRate || ''}" oninput="views.labor.calcTotal()" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">${labelQty}</label>
+                                <input type="number" id="lb-qty" value="${type===this.tempData.type ? this.tempData.qty : domQty || ''}" oninput="views.labor.calcTotal()" class="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold">
+                            </div>
+                        </div>
+                    `;
+                }
+                container.innerHTML = html;
+                this.tempData.type = type; // sync
+                this.calcTotal();
+            },
+            calcTotal: function() {
+                const type = document.getElementById('lb-type').value;
+                let total = 0;
+                if (type === 'total') {
+                    total = parseFloat(document.getElementById('lb-total-direct').value) || 0;
+                } else {
+                    const rate = parseFloat(document.getElementById('lb-rate').value) || 0;
+                    const qty = parseFloat(document.getElementById('lb-qty').value) || 0;
+                    total = rate * qty;
+                }
+                document.getElementById('lb-calc-total').textContent = utils.formatMoney(total);
+            },
+            save: function(idx) {
+                const type = document.getElementById('lb-type').value;
+                let rate = 0, qty = 0, total = 0;
+
+                if (type === 'total') {
+                    total = parseFloat(document.getElementById('lb-total-direct').value) || 0;
+                } else {
+                    rate = parseFloat(document.getElementById('lb-rate').value) || 0;
+                    qty = parseFloat(document.getElementById('lb-qty').value) || 0;
+                    total = rate * qty;
+                }
+
+                const l = {
+                    name: document.getElementById('lb-name').value || 'Pintor',
+                    type, rate, qty, total
+                };
+
+                const work = utils.getActiveWork();
+                if (idx !== null) { work.labor[idx] = l; } else { work.labor.push(l); }
+                saveData();
+                modal.close();
+                app.navigate('manodeobra');
+            },
+            delete: function(idx) {
+                const work = utils.getActiveWork();
+                work.labor.splice(idx, 1);
+                saveData();
+                app.navigate('manodeobra');
+            }
+        };
+
+        views.configuracion = {
+            render: function(container) {
+                document.getElementById('header-title').textContent = 'Configuración';
+                const s = db.settings;
+                
+                const html = `
+                    <div class="space-y-6">
+                        <!-- Empresa -->
+                        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                            <h3 class="font-bold text-slate-800 mb-3 flex items-center"><i class="fa-solid fa-building text-primary mr-2"></i> Datos de la Empresa</h3>
+                            <div class="space-y-3">
+                                <div><label class="text-xs text-slate-500">Nombre</label><input type="text" id="s-comp-name" value="${s.company.name}" class="w-full p-2 bg-slate-50 border rounded-lg text-sm"></div>
+                                <div><label class="text-xs text-slate-500">Teléfono</label><input type="text" id="s-comp-phone" value="${s.company.phone}" class="w-full p-2 bg-slate-50 border rounded-lg text-sm"></div>
+                                <div><label class="text-xs text-slate-500">Contacto/Web</label><input type="text" id="s-comp-contact" value="${s.company.contact}" class="w-full p-2 bg-slate-50 border rounded-lg text-sm"></div>
+                            </div>
+                        </div>
+
+                        <!-- Calculo Rendimiento -->
+                        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                            <h3 class="font-bold text-slate-800 mb-3 flex items-center"><i class="fa-solid fa-fill-drip text-primary mr-2"></i> Rendimiento Pintura</h3>
+                            <div class="flex items-center gap-3">
+                                <input type="number" id="s-yield" value="${s.calc.yield}" class="w-20 p-2 bg-slate-50 border rounded-lg text-center font-bold">
+                                <span class="text-sm text-slate-600">m² por litro (Predeterminado)</span>
+                            </div>
+                        </div>
+
+                        <!-- Paredes -->
+                        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                            <h3 class="font-bold text-slate-800 mb-3 flex items-center"><i class="fa-solid fa-layer-group text-primary mr-2"></i> Estado de Paredes (% extra)</h3>
+                            <div class="grid grid-cols-3 gap-3">
+                                <div><label class="text-xs text-slate-500">Lisa</label><input type="number" id="s-wall-lisa" value="${s.walls.lisa}" class="w-full p-2 bg-slate-50 border rounded-lg text-center text-sm"></div>
+                                <div><label class="text-xs text-slate-500">Normal</label><input type="number" id="s-wall-normal" value="${s.walls.normal}" class="w-full p-2 bg-slate-50 border rounded-lg text-center text-sm"></div>
+                                <div><label class="text-xs text-slate-500">Porosa</label><input type="number" id="s-wall-porosa" value="${s.walls.porosa}" class="w-full p-2 bg-slate-50 border rounded-lg text-center text-sm"></div>
+                            </div>
+                        </div>
+
+                        <!-- Aberturas -->
+                        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                            <h3 class="font-bold text-slate-800 mb-3 flex items-center"><i class="fa-solid fa-door-open text-primary mr-2"></i> Aberturas (m² a descontar)</h3>
+                            <div class="space-y-2">
+                                <div class="flex justify-between items-center"><span class="text-sm">Puerta</span><input type="number" step="0.01" id="s-op-door" value="${s.openings.door}" class="w-20 p-1 bg-slate-50 border rounded text-center text-sm"></div>
+                                <div class="flex justify-between items-center"><span class="text-sm">Ventana Grande</span><input type="number" step="0.01" id="s-op-winL" value="${s.openings.windowL}" class="w-20 p-1 bg-slate-50 border rounded text-center text-sm"></div>
+                                <div class="flex justify-between items-center"><span class="text-sm">Ventana Mediana</span><input type="number" step="0.01" id="s-op-winM" value="${s.openings.windowM}" class="w-20 p-1 bg-slate-50 border rounded text-center text-sm"></div>
+                                <div class="flex justify-between items-center"><span class="text-sm">Ventana Pequeña</span><input type="number" step="0.01" id="s-op-winS" value="${s.openings.windowS}" class="w-20 p-1 bg-slate-50 border rounded text-center text-sm"></div>
+                                <div class="flex justify-between items-center"><span class="text-sm">Placard</span><input type="number" step="0.01" id="s-op-closet" value="${s.openings.closet}" class="w-20 p-1 bg-slate-50 border rounded text-center text-sm"></div>
+                            </div>
+                        </div>
+                        
+                        <button onclick="views.configuracion.save()" class="w-full bg-slate-800 text-white font-bold py-3 rounded-xl sticky bottom-4 z-10 shadow-lg">Guardar Cambios</button>
+                    </div>
+                `;
+                container.innerHTML = html;
+            },
+            save: function() {
+                db.settings.company.name = document.getElementById('s-comp-name').value;
+                db.settings.company.phone = document.getElementById('s-comp-phone').value;
+                db.settings.company.contact = document.getElementById('s-comp-contact').value;
+                
+                db.settings.calc.yield = parseFloat(document.getElementById('s-yield').value) || 12;
+                
+                db.settings.walls.lisa = parseFloat(document.getElementById('s-wall-lisa').value) || 0;
+                db.settings.walls.normal = parseFloat(document.getElementById('s-wall-normal').value) || 0;
+                db.settings.walls.porosa = parseFloat(document.getElementById('s-wall-porosa').value) || 0;
+
+                db.settings.openings.door = parseFloat(document.getElementById('s-op-door').value) || 0;
+                db.settings.openings.windowL = parseFloat(document.getElementById('s-op-winL').value) || 0;
+                db.settings.openings.windowM = parseFloat(document.getElementById('s-op-winM').value) || 0;
+                db.settings.openings.windowS = parseFloat(document.getElementById('s-op-winS').value) || 0;
+                db.settings.openings.closet = parseFloat(document.getElementById('s-op-closet').value) || 0;
+
+                saveData();
+                modal.alert('Guardado', 'La configuración se actualizó correctamente.');
+            }
+        };
+
+        function openBudgetView() {
+            const work = utils.getActiveWork();
+            if(!work) return;
+
+            const c = work.budgetConfig || { empresa: true, cliente: true, obra: true, areas: true, materiales: true, manoobra: true, resumen: true, observaciones: true };
+
+            const toggle = (id, label, isChecked) => `
+                <div class="flex items-center justify-between bg-white p-3 border-b">
+                    <span class="text-sm font-medium text-slate-700">${label}</span>
+                    <input type="checkbox" id="cfg-${id}" ${isChecked ? 'checked' : ''} class="w-5 h-5 accent-primary rounded" onchange="updateBudgetConfig('${id}', this.checked)">
+                </div>
+            `;
+
+            const html = `
+                <div class="p-0 flex flex-col h-full bg-slate-100 rounded-2xl h-[95vh]">
+                    <div class="p-4 bg-white shadow-sm flex justify-between items-center z-10">
+                        <div>
+                            <h2 class="text-lg font-bold">Generar Presupuesto</h2>
+                            <p class="text-xs text-slate-500">${work.name}</p>
+                        </div>
+                        <button onclick="modal.close()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-600"><i class="fa-solid fa-times"></i></button>
+                    </div>
+                    
+                    <div class="p-4 overflow-y-auto flex-1">
+                        <p class="text-sm text-slate-600 mb-4 bg-blue-50 p-3 rounded-lg border border-blue-100"><i class="fa-solid fa-info-circle text-blue-500 mr-2"></i>Selecciona qué secciones incluir en el PDF final.</p>
+                        
+                        <div class="bg-white rounded-xl border overflow-hidden shadow-sm mb-4">
+                            ${toggle('empresa', 'Datos de mi Empresa', c.empresa)}
+                            ${toggle('cliente', 'Datos del Cliente', c.cliente)}
+                            ${toggle('obra', 'Datos de la Obra (Fechas)', c.obra)}
+                            ${toggle('areas', 'Detalle de Áreas/Ambientes', c.areas)}
+                            ${toggle('materiales', 'Lista de Materiales', c.materiales)}
+                            ${toggle('manoobra', 'Detalle de Mano de Obra', c.manoobra)}
+                            ${toggle('resumen', 'Resumen Económico (Totales)', c.resumen)}
+                            ${toggle('observaciones', 'Observaciones', c.observaciones)}
+                        </div>
+                    </div>
+                    
+                    <div class="p-4 bg-white border-t">
+                        <button onclick="generatePDF()" class="w-full bg-primary text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-file-pdf"></i> Crear y Descargar PDF
+                        </button>
+                    </div>
+                </div>
+            `;
+            modal.open(html);
+        }
+
+        function updateBudgetConfig(key, value) {
+            const work = utils.getActiveWork();
+            if(!work.budgetConfig) work.budgetConfig = {};
+            work.budgetConfig[key] = value;
+            saveData();
+        }
+
+        function generatePDF() {
+            const work = utils.getActiveWork();
+            const s = db.settings;
+            const c = work.budgetConfig;
+            const container = document.getElementById('pdf-export-container');
+            
+            // Calculate Totals
+            let totalArea = 0, totalLiters = 0;
+            work.rooms.forEach(r => { totalArea += r.totalArea; totalLiters += r.liters; });
+            
+            let totalMat = 0;
+            work.materials.forEach(m => { totalMat += m.price * m.qty; });
+            
+            let totalLab = 0;
+            work.labor.forEach(l => { totalLab += l.total; });
+
+            let grandTotal = totalMat + totalLab;
+
+            const dateStr = new Date().toLocaleDateString('es-AR');
+
+            // Build PDF HTML
+            let html = `
+                <div style="padding: 40px; font-family: 'Inter', Helvetica, sans-serif; color: #1e293b; background: white; width: 800px;">
+                    <!-- Header -->
+                    <div style="border-bottom: 2px solid #0ea5e9; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: flex-start;">
+                        <div>
+                            <h1 style="margin: 0; font-size: 32px; color: #0f172a;">PRESUPUESTO</h1>
+                            <p style="margin: 5px 0 0 0; color: #64748b; font-size: 14px;">Fecha: ${dateStr}</p>
+                        </div>
+                        ${c.empresa ? `
+                        <div style="text-align: right;">
+                            <h2 style="margin: 0; font-size: 20px; color: #0284c7;">${s.company.name || 'Empresa de Pintura'}</h2>
+                            <p style="margin: 2px 0; font-size: 12px; color: #475569;">${s.company.phone}</p>
+                            <p style="margin: 2px 0; font-size: 12px; color: #475569;">${s.company.contact}</p>
+                        </div>
+                        ` : ''}
+                    </div>
+
+                    <div style="display: flex; gap: 40px; margin-bottom: 30px;">
+                        ${c.cliente ? `
+                        <div style="flex: 1;">
+                            <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #94a3b8; border-bottom: 1px solid #e2e8f0; padding-bottom: 5px;">Cliente</h3>
+                            <p style="margin: 0 0 5px 0; font-weight: bold;">${work.clientName || '-'}</p>
+                            <p style="margin: 0; font-size: 12px;">${work.clientAddress || '-'}</p>
+                            <p style="margin: 0; font-size: 12px;">${work.clientContact || '-'}</p>
+                        </div>
+                        ` : ''}
+                        
+                        ${c.obra ? `
+                        <div style="flex: 1;">
+                            <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #94a3b8; border-bottom: 1px solid #e2e8f0; padding-bottom: 5px;">Obra</h3>
+                            <p style="margin: 0 0 5px 0; font-weight: bold;">${work.name}</p>
+                            ${work.startDate ? `<p style="margin: 0; font-size: 12px;">Inicio estimado: ${new Date(work.startDate).toLocaleDateString('es-AR')}</p>` : ''}
+                        </div>
+                        ` : ''}
+                    </div>
+
+                    ${c.areas && work.rooms.length > 0 ? `
+                    <div style="margin-bottom: 30px;">
+                        <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #0284c7; background: #f0f9ff; padding: 8px 12px; border-radius: 4px;">Detalle de Áreas</h3>
+                        <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                            <thead>
+                                <tr style="border-bottom: 1px solid #cbd5e1; color: #64748b;">
+                                    <th style="text-align: left; padding: 8px;">Ambiente</th>
+                                    <th style="text-align: center; padding: 8px;">Sup. Neta</th>
+                                    <th style="text-align: center; padding: 8px;">Manos</th>
+                                    <th style="text-align: right; padding: 8px;">Total a Pintar</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${work.rooms.map(r => `
+                                <tr style="border-bottom: 1px solid #f1f5f9;">
+                                    <td style="padding: 8px;">${r.name}</td>
+                                    <td style="text-align: center; padding: 8px; color: #64748b;">${utils.formatNumber(r.netArea || r.grossArea || 0)} m²</td>
+                                    <td style="text-align: center; padding: 8px; color: #64748b;">${r.coats || 2}</td>
+                                    <td style="text-align: right; padding: 8px; font-weight: bold;">${utils.formatNumber(r.totalArea)} m²</td>
+                                </tr>
+                                `).join('')}
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td colspan="3" style="text-align: right; padding: 8px; font-weight: bold;">Total a Pintar:</td>
+                                    <td style="text-align: right; padding: 8px; font-weight: bold; font-size: 14px;">${utils.formatNumber(totalArea)} m²</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    ` : ''}
+
+                    ${c.materiales && work.materials.length > 0 ? `
+                    <div style="margin-bottom: 30px;">
+                        <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #0284c7; background: #f0f9ff; padding: 8px 12px; border-radius: 4px;">Materiales</h3>
+                        <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                            <thead>
+                                <tr style="border-bottom: 1px solid #cbd5e1; color: #64748b;">
+                                    <th style="text-align: left; padding: 8px;">Producto</th>
+                                    <th style="text-align: center; padding: 8px;">Cant.</th>
+                                    <th style="text-align: right; padding: 8px;">Precio Unit.</th>
+                                    <th style="text-align: right; padding: 8px;">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${work.materials.map(m => `
+                                <tr style="border-bottom: 1px solid #f1f5f9;">
+                                    <td style="padding: 8px;"><b>${m.product}</b> <span style="color:#64748b;">${m.brand} ${m.presentation}</span></td>
+                                    <td style="text-align: center; padding: 8px;">${m.qty}</td>
+                                    <td style="text-align: right; padding: 8px;">${utils.formatMoney(m.price)}</td>
+                                    <td style="text-align: right; padding: 8px;">${utils.formatMoney(m.price * m.qty)}</td>
+                                </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    ` : ''}
+
+                    ${c.manoobra && work.labor.length > 0 ? `
+                    <div style="margin-bottom: 30px;">
+                        <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #ea580c; background: #fff7ed; padding: 8px 12px; border-radius: 4px;">Mano de Obra</h3>
+                        <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                            <tbody>
+                                ${work.labor.map(l => {
+                                    let desc = l.type === 'total' ? 'Monto Fijo' : (l.type === 'hour' ? `${l.qty} hs` : `${l.qty} jorn.`);
+                                    return `
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 8px; width: 60%;"><b>${l.name}</b> <span style="color:#64748b;">(${desc})</span></td>
+                                        <td style="text-align: right; padding: 8px; font-weight: bold;">${utils.formatMoney(l.total)}</td>
+                                    </tr>
+                                    `;
+                                }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                    ` : ''}
+
+                    ${c.resumen ? `
+                    <div style="margin-bottom: 30px; display: flex; justify-content: flex-end;">
+                        <div style="width: 300px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px;">
+                            <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; color: #475569; border-bottom: 1px solid #e2e8f0; padding-bottom: 5px;">Resumen Económico</h3>
+                            
+                            ${c.materiales ? `<div style="display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 12px;"><span>Subtotal Materiales:</span> <span>${utils.formatMoney(totalMat)}</span></div>` : ''}
+                            ${c.manoobra ? `<div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 12px;"><span>Subtotal Mano de Obra:</span> <span>${utils.formatMoney(totalLab)}</span></div>` : ''}
+                            
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #cbd5e1; padding-top: 10px;">
+                                <span style="font-weight: bold; font-size: 16px;">TOTAL:</span>
+                                <span style="font-weight: bold; font-size: 20px; color: #0f172a;">${utils.formatMoney(c.materiales && c.manoobra ? grandTotal : (c.materiales ? totalMat : (c.manoobra ? totalLab : 0)))}</span>
+                            </div>
+                        </div>
+                    </div>
+                    ` : ''}
+
+                    ${c.observaciones && work.observations ? `
+                    <div style="margin-top: 20px; padding: 15px; border-left: 3px solid #cbd5e1; background: #f8fafc;">
+                        <h4 style="margin: 0 0 5px 0; font-size: 12px; text-transform: uppercase; color: #64748b;">Observaciones</h4>
+                        <p style="margin: 0; font-size: 11px; color: #334155; white-space: pre-wrap;">${work.observations}</p>
+                    </div>
+                    ` : ''}
+                    
+                    <div style="margin-top: 50px; text-align: center; font-size: 10px; color: #94a3b8;">
+                        Documento generado por PintorPro App
+                    </div>
+                </div>
+            `;
+
+            container.innerHTML = html;
+
+            // Change button state
+            const btn = document.querySelector('#modal-content button');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Generando PDF...';
+            btn.disabled = true;
+
+            const opt = {
+                margin:       0,
+                filename:     `Presupuesto_${work.name.replace(/\s+/g, '_')}.pdf`,
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true },
+                jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' }
+            };
+
+            html2pdf().set(opt).from(container.children[0]).save().then(() => {
+                modal.close();
+            }).catch(err => {
+                console.error(err);
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+                modal.alert('Error', 'Hubo un problema al generar el PDF.');
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            app.init();
+        });
+
+    </script>
+</body>
+</html>
